@@ -28,7 +28,7 @@ function footer() {
 // ---- Dashboard ---------------------------------------------------------
 export function dashboardView(state) {
   const spent = spentTotal(state.transactions);
-  const left = MONTHLY_INCOME - spent;
+  const left = state.income - spent;
   const saved = state.transactions.filter((t) => t.cat === 'savings').reduce((s, t) => s + t.amount, 0);
   const byCat = spentByCategory(state.transactions);
   const parts = BUDGET_PLAN.filter((c) => (byCat[c.id] || 0) > 0)
@@ -42,16 +42,16 @@ export function dashboardView(state) {
     <section class="hero"><h1>November, at a glance</h1>
     <p class="lede">One paycheque, $5,400, and a plan for every dollar of it. Spent so far <strong>${money(spent)}</strong> — <strong>${money(left)}</strong> still to go, with <strong>${money(due)}</strong> of bills still due.</p></section>
     <section class="cards">
-      <div class="card"><span>Take-home pay</span><strong>${money0(MONTHLY_INCOME)}</strong><em>per month, after tax</em></div>
-      <div class="card"><span>Spent in November</span><strong>${money(spent)}</strong><em>${(spent / MONTHLY_INCOME * 100).toFixed(0)}% of the month's pay</em></div>
+      <div class="card"><span>Take-home pay</span><strong>${money0(state.income)}</strong><em>per month, after tax</em></div>
+      <div class="card"><span>Spent in November</span><strong>${money(spent)}</strong><em>${(spent / state.income * 100).toFixed(0)}% of the month's pay</em></div>
       <div class="card"><span>Left to spend</span><strong>${money(left)}</strong><em>${money(due)} of bills still due</em></div>
-      <div class="card"><span>Moved to savings</span><strong>${money0(saved)}</strong><em>${(saved / MONTHLY_INCOME * 100).toFixed(1)}% savings rate</em></div>
+      <div class="card"><span>Moved to savings</span><strong>${money0(saved)}</strong><em>${(saved / state.income * 100).toFixed(1)}% savings rate</em></div>
     </section>
     ${grocery > groceryPlan ? `<div class="alert"><strong>Watch it:</strong> groceries are at ${money(grocery)} against a ${money0(groceryPlan)} plan — over by ${money(grocery - groceryPlan)}. Four days left in the month; the pantry has to carry us. <a href="#/tracker">See the shops →</a></div>` : ''}
     <section class="split">
       <div class="panel"><h2>Where the money went</h2>${donut(parts, spent, 170)}
       <ul class="legend">${parts.sort((a, b) => b.value - a.value).slice(0, 5).map((p) => `<li><i style="background:${p.colour}"></i>${p.label} — ${money(p.value)}</li>`).join('')}<li><i style="background:#eee7d8"></i>…and ${parts.length - 5} smaller slices</li></ul></div>
-      <div class="panel"><h2>Spending vs pay, six months</h2>${trendBars(history, MONTHLY_INCOME)}
+      <div class="panel"><h2>Spending vs pay, six months</h2>${trendBars(history, state.income)}
       <p class="note">Every month spent less than the $5,400 pay. The gap is what went to savings — $740 a month since September.</p></div>
     </section>
     <section class="split">
@@ -70,9 +70,10 @@ export function goalBar(g) {
 
 // ---- Budget planner ----------------------------------------------------
 export function plannerView(state) {
-  const total = planTotal();
-  const needs = groupTotal('needs'), wants = groupTotal('wants'), savings = groupTotal('savings');
-  const pct = (n) => (n / MONTHLY_INCOME * 100).toFixed(0);
+  const total = state.plan.reduce((s, c) => s + c.plan, 0);
+  const groupSum = (g) => state.plan.filter((c) => c.group === g).reduce((s, c) => s + c.plan, 0);
+  const needs = groupSum('needs'), wants = groupSum('wants'), savings = groupSum('savings');
+  const pct = (n) => (n / state.income * 100).toFixed(0);
   return `${header('#/planner')}
   <main>
     <section class="hero"><h1>Budget planner</h1>
@@ -87,8 +88,8 @@ export function plannerView(state) {
         <p><button class="btn" id="reset-plan">Reset to the example plan</button></p>
       </div>
       <div class="panel"><h2>Against the 50 / 30 / 20 rule</h2>
-        <p class="note">The old rule says 50% needs, 30% wants, 20% savings. This household runs heavy on needs — 72% — because rent and childcare are what they are. The rule is a direction, not a pass mark.</p>
-        ${ruleRow('Needs', needs, 50)}${ruleRow('Wants', wants, 30)}${ruleRow('Savings + buffer', savings, 20)}
+        <p class="note">The old rule says 50% needs, 30% wants, 20% savings. This household runs heavy on needs — ${pct(needs)}% — because rent and childcare are what they are. The rule is a direction, not a pass mark.</p>
+        ${ruleRow('Needs', needs, 50, state.income)}${ruleRow('Wants', wants, 30, state.income)}${ruleRow('Savings + buffer', savings, 20, state.income)}
         <h2 style="margin-top:1.5rem">Three moves that would help most</h2>
         <ol class="moves"><li><strong>Renegotiate rent at renewal</strong> — $100 less a month is $1,200 a year, the single biggest lever.</li>
         <li><strong>Cap groceries at $600</strong> — the plan is $620 and November already ran $36.90 over; one planned shop a week, no top-ups.</li>
@@ -98,8 +99,8 @@ export function plannerView(state) {
   </main>${footer()}`;
 }
 
-function ruleRow(label, amount, target) {
-  const pct = amount / MONTHLY_INCOME * 100;
+function ruleRow(label, amount, target, income) {
+  const pct = amount / income * 100;
   return `<div class="bar-row"><div class="bar-head"><span>${label}</span><span>${money0(amount)} · ${pct.toFixed(0)}% (rule: ${target}%)</span></div>
   <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, pct).toFixed(1)}%;background:#1f4d3a"></div><div class="bar-tick" style="left:${target}%"></div></div></div>`;
 }
@@ -128,7 +129,7 @@ export function trackerView(state, filter) {
         </form>
       </div>
       <div class="panel"><h2>Spent vs plan</h2>
-        ${planBars(BUDGET_PLAN.filter((c) => c.id !== 'buffer').map((c) => ({ label: c.label, spent: byCat[c.id] || 0, plan: c.plan, colour: CATEGORY_COLOURS[c.id] })))}
+        ${planBars(state.plan.filter((c) => c.id !== 'buffer').map((c) => ({ label: c.label, spent: byCat[c.id] || 0, plan: c.plan, colour: CATEGORY_COLOURS[c.id] })))}
         <p class="note">Groceries are the only category over plan so far. Rent, car loan and savings are fixed transfers — they land exactly on plan.</p>
       </div>
     </section>
